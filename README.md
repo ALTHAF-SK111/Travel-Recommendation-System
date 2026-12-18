@@ -33,7 +33,7 @@ Travel_Recommendation_System/
 
 ## Quick Start (Local Development)
 
-1. Install dependencies (already present in Python 3.13 environment or run `pip install -r requirements.txt`).
+1. Use Python 3.12.10 (pinned in `.python-version`) and install dependencies with `pip install -r requirements.txt`.
 2. Start the server:
    ```powershell
    cd Travel_Recommendation_System
@@ -42,19 +42,14 @@ Travel_Recommendation_System/
 3. Open the printed local URL (default `http://127.0.0.1:5891`) in your browser.
    - Demo explorer login: `asha@travel.local` / `travel123` (or click **Use demo account** on `/login`).
 
-## Optional GPU CLIP Mode & MySQL 8.0
+## Render Deployment
 
-- Enable local GPU/CPU CLIP recognition (`openai/clip-vit-base-patch32`):
-  ```powershell
-  $env:ENABLE_CLIP="1"
-  python app.py
-  ```
-- Switch from SQLite to MySQL 8.0:
-  1. Run `database/schema.sql` on your MySQL 8.0 Server.
-  2. Install `PyMySQL` (`pip install pymysql`) and set:
-     ```powershell
-     $env:DATABASE_URL="mysql+pymysql://user:password@localhost:3306/travel_recommendation_db"
-     ```
+- Build command: `pip install -r requirements.txt`
+- Start command: `gunicorn --bind 0.0.0.0:$PORT 'app:create_app()'`
+
+The ONNX CLIP index builder is optional and is skipped when its model files are not present. Gemini AI and the OpenCV image-processing path do not require those files.
+
+For TiDB Cloud, set `DATABASE_URL` to a SQLAlchemy PyMySQL URL such as `mysql+pymysql://user:password@host:4000/database?ssl_verify_cert=true&ssl_verify_identity=true`.
 
 ## Run Tests
 

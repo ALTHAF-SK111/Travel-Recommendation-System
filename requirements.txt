@@ -8,10 +8,10 @@ numpy==2.5.1
 requests==2.34.2
 python-dotenv==1.2.2
 google-genai==2.22.0
+gunicorn==23.0.0
+onnxruntime==1.32.0
+PyMySQL==1.1.1
 pytest==9.1.1
+tokenizers==0.22.2
 
-# Optional GPU/CLIP AI acceleration (already compatible with local PyTorch/Transformers)
-torch==2.13.0
-transformers==4.57.6
-# Optional MySQL production driver (uncomment when MySQL 8.0 Server is installed)
-# PyMySQL==1.1.1
+# The local ONNX CLIP index builder uses ONNX Runtime and tokenizers.

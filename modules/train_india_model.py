@@ -7,11 +7,9 @@ import os
 from pathlib import Path
 
 import numpy as np
-import onnxruntime as ort
 from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from tokenizers import Tokenizer
 
 from config import BASE_DIR
 from database.models import Destination
@@ -45,6 +43,9 @@ def get_onnx_clip_sessions() -> dict[str, object] | None:
     clip_dir = _resolve_local_clip_dir()
     if clip_dir is None:
         return None
+
+    import onnxruntime as ort
+    from tokenizers import Tokenizer
 
     vis = ort.InferenceSession(
         str(clip_dir / "onnx" / "vision_model_quantized.onnx"),
