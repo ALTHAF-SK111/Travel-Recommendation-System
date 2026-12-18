@@ -33,7 +33,7 @@ Travel_Recommendation_System/
 
 ## Quick Start (Local Development)
 
-1. Use Python 3.12.10 (pinned in `.python-version`) and install dependencies with `pip install -r requirements.txt`.
+1. Use Python 3.12 (pinned in `.python-version`) and install dependencies with `pip install -r requirements.txt`.
 2. Start the server:
    ```powershell
    cd Travel_Recommendation_System
