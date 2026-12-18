@@ -1146,6 +1146,9 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     return app
 
 
+app = create_app()
+
+
 def _find_exclusive_free_port(candidates: list[int]) -> int:
     """Bind with SO_EXCLUSIVEADDRUSE on Windows so no existing process can shadow our port."""
     import socket
@@ -1166,6 +1169,6 @@ def _find_exclusive_free_port(candidates: list[int]) -> int:
 
 if __name__ == "__main__":
     chosen_port = _find_exclusive_free_port([5891, 5892, 5893, 5894, 5895, 8765, 8766])
-    application = create_app()
+    application = app
     print(f"Starting Destinex AI exclusively on http://127.0.0.1:{chosen_port}", flush=True)
     application.run(debug=False, use_reloader=False, host="127.0.0.1", port=chosen_port)

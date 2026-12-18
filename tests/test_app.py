@@ -8,13 +8,14 @@ from io import BytesIO
 from pathlib import Path
 
 import pytest
+from flask import Flask
 from PIL import Image
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from app import create_app  # noqa: E402
+from app import app as exported_app, create_app  # noqa: E402
 from modules.geolocation import extract_exif_gps_from_image, haversine_km  # noqa: E402
 from modules.image_processing import validate_public_image_url  # noqa: E402
 
@@ -41,6 +42,10 @@ def _make_sample_png_bytes(color=(180, 95, 45)) -> BytesIO:
     img.save(buf, format="PNG")
     buf.seek(0)
     return buf
+
+
+def test_vercel_exports_factory_created_flask_instance():
+    assert isinstance(exported_app, Flask)
 
 
 def _make_jpeg_with_tirupati_exif() -> Image.Image:
