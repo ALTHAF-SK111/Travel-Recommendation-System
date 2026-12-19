@@ -18,6 +18,7 @@ from flask import (
     redirect,
     render_template,
     request,
+    send_from_directory,
     session,
     url_for,
 )
@@ -197,6 +198,10 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     @app.teardown_appcontext
     def remove_session(_exc=None) -> None:
         app_session_factory.remove()
+
+    @app.route("/uploads/<path:filename>")
+    def uploaded_file(filename: str):
+        return send_from_directory(upload_folder, filename)
 
     @app.route("/")
     def index():

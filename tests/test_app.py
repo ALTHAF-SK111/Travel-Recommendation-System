@@ -48,6 +48,17 @@ def test_vercel_exports_factory_created_flask_instance():
     assert isinstance(exported_app, Flask)
 
 
+def test_uploaded_file_route_serves_files_from_configured_upload_folder(client):
+    upload_folder = Path(client.application.config["UPLOAD_FOLDER"])
+    upload_folder.mkdir(parents=True, exist_ok=True)
+    (upload_folder / "test-upload.png").write_bytes(b"test image")
+
+    response = client.get("/uploads/test-upload.png")
+
+    assert response.status_code == 200
+    assert response.data == b"test image"
+
+
 def _make_jpeg_with_tirupati_exif() -> Image.Image:
     img = Image.new("RGB", (320, 240), (200, 120, 60))
     exif = Image.Exif()

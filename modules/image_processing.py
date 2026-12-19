@@ -129,7 +129,7 @@ def _finalize_image_bytes(
     return (
         ProcessedImageResult(
             saved_path=dest_path,
-            relative_url=f"/static/uploads/{filename}",
+            relative_url=f"/uploads/{filename}",
             width=width,
             height=height,
             exif_lat=exif_lat,

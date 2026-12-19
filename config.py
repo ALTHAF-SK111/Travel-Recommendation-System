@@ -21,7 +21,11 @@ class Config:
         f"sqlite:///{(BASE_DIR / 'database' / 'bharat_india_v2.db').as_posix()}",
     )
 
-    UPLOAD_FOLDER: Path = BASE_DIR / "static" / "uploads"
+    UPLOAD_FOLDER: Path = (
+        Path("/tmp") / "destinex-uploads"
+        if os.environ.get("VERCEL") == "1"
+        else BASE_DIR / "static" / "uploads"
+    )
     DESTINATION_IMAGES_FOLDER: Path = BASE_DIR / "static" / "images" / "destinations"
     MAX_CONTENT_LENGTH: int = 10 * 1024 * 1024  # 10 MB upload cap
     ALLOWED_EXTENSIONS: set[str] = {"jpg", "jpeg", "png", "webp"}
