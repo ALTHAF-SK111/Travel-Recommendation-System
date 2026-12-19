@@ -16,6 +16,8 @@ from database.models import Base
 def build_engine(database_url: str | None = None) -> Engine:
     """Create a SQLAlchemy engine configured for SQLite or MySQL."""
     url = database_url or Config.DATABASE_URL
+    if url.startswith("mysql://"):
+        url = f"mysql+pymysql://{url[len('mysql://'):]}"
     connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
     engine = create_engine(url, connect_args=connect_args, pool_pre_ping=True, future=True)
 
