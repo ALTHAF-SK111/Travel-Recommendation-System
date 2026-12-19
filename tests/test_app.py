@@ -60,6 +60,25 @@ def test_uploaded_file_route_serves_files_from_configured_upload_folder(client):
     assert response.data == b"test image"
 
 
+def test_uploaded_file_route_returns_fallback_when_vercel_upload_is_missing(client):
+    response = client.get("/uploads/missing-upload.jpg")
+
+    assert response.status_code == 200
+    assert response.mimetype == "image/svg+xml"
+    assert b"Image unavailable" in response.data
+
+
+def test_leaflet_assets_and_marker_icons_are_served_locally(client):
+    css = client.get("/static/vendor/leaflet/leaflet.css")
+    script = client.get("/static/vendor/leaflet/leaflet.js")
+    marker = client.get("/static/vendor/leaflet/images/marker-icon.png")
+
+    assert css.status_code == script.status_code == marker.status_code == 200
+    assert b"images/marker-icon.png" in css.data
+    assert b"Leaflet 1.9.4" in script.data
+    assert marker.mimetype == "image/png"
+
+
 def test_vercel_upload_folder_uses_tmp_when_system_environment_is_unavailable(monkeypatch):
     monkeypatch.delenv("VERCEL", raising=False)
     monkeypatch.delenv("VERCEL_ENV", raising=False)

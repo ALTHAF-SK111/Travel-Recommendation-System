@@ -256,6 +256,11 @@ function initImageFallbacks() {
     (e) => {
       const img = e.target;
       if (!(img instanceof HTMLImageElement) || !img.classList.contains("card-img")) return;
+      if (!img.dataset.fallbackApplied) {
+        img.dataset.fallbackApplied = "true";
+        img.src = "/static/images/image-unavailable.svg";
+        return;
+      }
       const wrap = img.closest(".card-img-wrap");
       if (!wrap || wrap.querySelector(".img-placeholder")) return;
       img.hidden = true;
@@ -773,6 +778,7 @@ function makeMarkerIcon(pt) {
 function initLeafletMap() {
   const mapEl = document.getElementById("travelMap");
   if (!mapEl) return;
+  if (mapEl.dataset.leafletInitialized === "true") return;
   if (typeof L === "undefined") {
     mapEl.textContent = "Interactive map unavailable. Use Google Maps links for directions.";
     return;
@@ -789,6 +795,7 @@ function initLeafletMap() {
     return;
   }
 
+  mapEl.dataset.leafletInitialized = "true";
   const first = points[0];
   const map = L.map(mapEl).setView([first.lat, first.lon], 10);
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {

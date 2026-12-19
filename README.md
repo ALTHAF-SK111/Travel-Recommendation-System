@@ -59,3 +59,5 @@ Run `python -m database.db_connection` from the project root to check whether `D
 cd Travel_Recommendation_System
 pytest -v
 ```
+
+Leaflet is installed through npm and its browser assets are checked in under `static/vendor/leaflet` for Python-only deployments. After upgrading Leaflet, run `npm install` and `npm run build:leaflet` from the project root.

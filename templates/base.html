@@ -18,8 +18,8 @@
 <link rel="stylesheet" href="/static/css/journey.css">
 <link rel="stylesheet" href="/static/css/chatbot.css">
 {% if map_points is defined %}
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}">
+<script defer src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}"></script>
 {% endif %}
 <script defer src="/static/js/script.js"></script>
 <script defer src="/static/js/chatbot.js"></script>

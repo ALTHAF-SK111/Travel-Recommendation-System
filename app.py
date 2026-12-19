@@ -23,6 +23,7 @@ from flask import (
     url_for,
 )
 from sqlalchemy import func, select
+from werkzeug.exceptions import NotFound
 
 from config import Config
 from database.db_connection import SessionFactory, build_engine, get_db_session, init_db
@@ -201,7 +202,15 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
 
     @app.route("/uploads/<path:filename>")
     def uploaded_file(filename: str):
-        return send_from_directory(upload_folder, filename)
+        try:
+            return send_from_directory(upload_folder, filename)
+        except NotFound:
+            app.logger.info("Uploaded image is unavailable; serving the fallback image.")
+            return send_from_directory(
+                Path(app.static_folder) / "images",
+                "image-unavailable.svg",
+                mimetype="image/svg+xml",
+            )
 
     @app.route("/")
     def index():

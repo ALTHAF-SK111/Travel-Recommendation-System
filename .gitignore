@@ -1,5 +1,6 @@
 .env
 .venv/
+node_modules/
 .preview-deps/
 .ruff_cache/
 __pycache__/
