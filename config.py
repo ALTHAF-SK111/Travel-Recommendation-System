@@ -11,6 +11,17 @@ BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
 
 
+def _default_upload_folder() -> Path:
+    is_vercel = (
+        os.environ.get("VERCEL") == "1"
+        or os.environ.get("VERCEL_ENV") in {"production", "preview", "development"}
+        or BASE_DIR == Path("/var/task")
+    )
+    if is_vercel:
+        return Path("/tmp") / "destinex-uploads"
+    return BASE_DIR / "static" / "uploads"
+
+
 class Config:
     """Central configuration for Travel Recommendation System."""
 
@@ -21,11 +32,7 @@ class Config:
         f"sqlite:///{(BASE_DIR / 'database' / 'bharat_india_v2.db').as_posix()}",
     )
 
-    UPLOAD_FOLDER: Path = (
-        Path("/tmp") / "destinex-uploads"
-        if os.environ.get("VERCEL") == "1"
-        else BASE_DIR / "static" / "uploads"
-    )
+    UPLOAD_FOLDER: Path = _default_upload_folder()
     DESTINATION_IMAGES_FOLDER: Path = BASE_DIR / "static" / "images" / "destinations"
     MAX_CONTENT_LENGTH: int = 10 * 1024 * 1024  # 10 MB upload cap
     ALLOWED_EXTENSIONS: set[str] = {"jpg", "jpeg", "png", "webp"}

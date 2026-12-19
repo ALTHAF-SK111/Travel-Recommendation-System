@@ -15,6 +15,7 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+import config as config_module  # noqa: E402
 from app import app as exported_app, create_app  # noqa: E402
 from modules.geolocation import extract_exif_gps_from_image, haversine_km  # noqa: E402
 from modules.image_processing import validate_public_image_url  # noqa: E402
@@ -57,6 +58,22 @@ def test_uploaded_file_route_serves_files_from_configured_upload_folder(client):
 
     assert response.status_code == 200
     assert response.data == b"test image"
+
+
+def test_vercel_upload_folder_uses_tmp_when_system_environment_is_unavailable(monkeypatch):
+    monkeypatch.delenv("VERCEL", raising=False)
+    monkeypatch.delenv("VERCEL_ENV", raising=False)
+    monkeypatch.setattr(config_module, "BASE_DIR", Path("/var/task"))
+
+    assert config_module._default_upload_folder() == Path("/tmp") / "destinex-uploads"
+
+
+def test_local_upload_folder_stays_under_project_static_directory(monkeypatch, tmp_path):
+    monkeypatch.delenv("VERCEL", raising=False)
+    monkeypatch.delenv("VERCEL_ENV", raising=False)
+    monkeypatch.setattr(config_module, "BASE_DIR", tmp_path)
+
+    assert config_module._default_upload_folder() == tmp_path / "static" / "uploads"
 
 
 def _make_jpeg_with_tirupati_exif() -> Image.Image:
