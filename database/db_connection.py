@@ -8,6 +8,7 @@ from typing import Iterator
 import certifi
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, scoped_session, sessionmaker
 
 from config import Config
@@ -63,10 +64,25 @@ def _apply_sqlite_migrations(eng: Engine) -> None:
             conn.execute(text("ALTER TABLE nearby_spots ADD COLUMN image_url VARCHAR(500) NOT NULL DEFAULT ''"))
 
 
+def _is_duplicate_table_error(error: OperationalError) -> bool:
+    return bool(error.orig.args) and error.orig.args[0] == 1050
+
+
 def init_db(target_engine: Engine | None = None) -> None:
     """Create all tables defined in ORM metadata and apply lightweight column migrations."""
     eng = target_engine or engine
-    Base.metadata.create_all(bind=eng)
+    max_attempts = len(Base.metadata.tables) + 1
+    for attempt in range(max_attempts):
+        try:
+            Base.metadata.create_all(bind=eng, checkfirst=True)
+            break
+        except OperationalError as error:
+            if (
+                eng.dialect.name not in {"mysql", "mariadb"}
+                or not _is_duplicate_table_error(error)
+                or attempt == max_attempts - 1
+            ):
+                raise
     _apply_sqlite_migrations(eng)
 
 
