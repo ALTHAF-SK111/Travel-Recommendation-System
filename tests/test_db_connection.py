@@ -2,6 +2,7 @@ from unittest.mock import Mock
 
 import certifi
 import pytest
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -29,6 +30,91 @@ def test_mysql_engine_enforces_tls_with_verified_certifi_ca(monkeypatch):
     assert connect_args["ssl_verify_cert"] is True
     assert connect_args["ssl_verify_identity"] is True
     assert connect_args["ssl_disabled"] is False
+
+
+def test_encoded_tidb_credentials_parse_as_expected():
+    parsed = make_url(
+        "mysql+pymysql://travel%40app:p%40ss%3Aword%2F%23%25@tidb.example.com:4000/destinx"
+    )
+
+    assert parsed.username == "travel@app"
+    assert parsed.password == "p@ss:word/#%"
+    assert parsed.host == "tidb.example.com"
+    assert parsed.port == 4000
+    assert parsed.database == "destinx"
+
+
+def test_database_diagnostic_reports_connection_without_exposing_credentials(monkeypatch):
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        "mysql+pymysql://travel%40app:p%40ss%3Aword@tidb.example.com:4000/destinx",
+    )
+    monkeypatch.setattr(
+        db_connection.Config,
+        "DATABASE_URL",
+        "mysql+pymysql://travel%40app:p%40ss%3Aword@tidb.example.com:4000/destinx",
+    )
+    connection = Mock()
+    connection.__enter__ = Mock(return_value=connection)
+    connection.__exit__ = Mock(return_value=False)
+    connection.execute.return_value = None
+    diagnostic_engine = Mock()
+    diagnostic_engine.connect.return_value = connection
+    monkeypatch.setattr(db_connection, "build_engine", Mock(return_value=diagnostic_engine))
+
+    result = db_connection.diagnose_database_connection()
+
+    assert result["database_url_present"] is True
+    assert result["connection_ok"] is True
+    assert result["status"] == "connected"
+    assert result["username_present"] is True
+    assert result["password_present"] is True
+    assert "travel" not in repr(result)
+    assert "p%40ss" not in repr(result)
+    diagnostic_engine.dispose.assert_called_once_with()
+
+
+def test_database_diagnostic_handles_access_denied_without_leaking_details(monkeypatch):
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        "mysql+pymysql://secret-user:secret-password@tidb.example.com:4000/destinx",
+    )
+    monkeypatch.setattr(
+        db_connection.Config,
+        "DATABASE_URL",
+        "mysql+pymysql://secret-user:secret-password@tidb.example.com:4000/destinx",
+    )
+    denied = OperationalError(
+        "SELECT 1",
+        {},
+        Exception(1045, "Access denied for user secret-user using password secret-password"),
+    )
+    connection = Mock()
+    connection.__enter__ = Mock(return_value=connection)
+    connection.__exit__ = Mock(return_value=False)
+    connection.execute.side_effect = denied
+    diagnostic_engine = Mock()
+    diagnostic_engine.connect.return_value = connection
+    monkeypatch.setattr(db_connection, "build_engine", Mock(return_value=diagnostic_engine))
+
+    result = db_connection.diagnose_database_connection()
+
+    assert result["status"] == "authentication_failed"
+    assert result["connection_ok"] is False
+    assert "secret" not in repr(result)
+    diagnostic_engine.dispose.assert_called_once_with()
+
+
+def test_database_diagnostic_reports_missing_environment_variable(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+
+    result = db_connection.diagnose_database_connection()
+
+    assert result == {
+        "database_url_present": False,
+        "connection_ok": False,
+        "status": "configuration_missing",
+    }
 
 
 def test_init_db_retries_mysql_duplicate_table_race(monkeypatch):

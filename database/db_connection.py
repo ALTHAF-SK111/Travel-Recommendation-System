@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+import os
 from typing import Iterator
 
 import certifi
 from sqlalchemy import create_engine, event, text
-from sqlalchemy.engine import Engine
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.engine import Engine, make_url
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session, scoped_session, sessionmaker
 
 from config import Config
@@ -40,6 +41,64 @@ def build_engine(database_url: str | None = None) -> Engine:
             cursor.close()
 
     return engine
+
+
+def diagnose_database_connection() -> dict[str, bool | str]:
+    """Check DATABASE_URL shape and reachability without returning secret values."""
+    env_present = bool(os.environ.get("DATABASE_URL", "").strip())
+    result: dict[str, bool | str] = {
+        "database_url_present": env_present,
+        "connection_ok": False,
+        "status": "configuration_missing",
+    }
+    if not env_present:
+        return result
+
+    try:
+        parsed_url = make_url(Config.DATABASE_URL)
+    except (TypeError, ValueError):
+        result["status"] = "invalid_database_url"
+        return result
+
+    is_mysql = parsed_url.drivername in {"mysql", "mysql+pymysql"}
+    result.update(
+        {
+            "mysql_driver": is_mysql,
+            "username_present": bool(parsed_url.username),
+            "password_present": bool(parsed_url.password),
+            "hostname_present": bool(parsed_url.host),
+            "port_present": parsed_url.port is not None,
+            "database_present": bool(parsed_url.database),
+        }
+    )
+    if not is_mysql:
+        result["status"] = "unsupported_database_scheme"
+        return result
+    if not all(
+        (
+            parsed_url.username,
+            parsed_url.password,
+            parsed_url.host,
+            parsed_url.port,
+            parsed_url.database,
+        )
+    ):
+        result["status"] = "incomplete_database_url"
+        return result
+
+    diagnostic_engine = None
+    try:
+        diagnostic_engine = build_engine(Config.DATABASE_URL)
+        with diagnostic_engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+        result.update({"connection_ok": True, "status": "connected"})
+    except SQLAlchemyError as error:
+        error_code = error.orig.args[0] if getattr(error, "orig", None) and error.orig.args else None
+        result["status"] = "authentication_failed" if error_code == 1045 else "connection_failed"
+    finally:
+        if diagnostic_engine is not None:
+            diagnostic_engine.dispose()
+    return result
 
 
 engine = build_engine()
@@ -99,3 +158,9 @@ def get_db_session(target_factory: scoped_session | sessionmaker | None = None) 
         raise
     finally:
         session.close()
+
+
+if __name__ == "__main__":
+    import json
+
+    print(json.dumps(diagnose_database_connection(), indent=2))
