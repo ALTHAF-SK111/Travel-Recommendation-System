@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from typing import Iterator
 
+import certifi
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, scoped_session, sessionmaker
@@ -19,6 +20,15 @@ def build_engine(database_url: str | None = None) -> Engine:
     if url.startswith("mysql://"):
         url = f"mysql+pymysql://{url[len('mysql://'):]}"
     connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
+    if url.startswith("mysql+pymysql://"):
+        connect_args.update(
+            {
+                "ssl_ca": certifi.where(),
+                "ssl_verify_cert": True,
+                "ssl_verify_identity": True,
+                "ssl_disabled": False,
+            }
+        )
     engine = create_engine(url, connect_args=connect_args, pool_pre_ping=True, future=True)
 
     if url.startswith("sqlite"):

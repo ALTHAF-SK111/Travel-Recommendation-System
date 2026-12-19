@@ -49,7 +49,7 @@ Travel_Recommendation_System/
 
 The ONNX CLIP index builder is optional and is skipped when its model files are not present. Gemini AI and the OpenCV image-processing path do not require those files.
 
-For TiDB Cloud, set `DATABASE_URL` to a SQLAlchemy PyMySQL URL such as `mysql+pymysql://user:password@host:4000/database?ssl_verify_cert=true&ssl_verify_identity=true`.
+For TiDB Cloud Serverless, set `DATABASE_URL` to a SQLAlchemy MySQL URL such as `mysql+pymysql://user:password@host:4000/database`. The application uses PyMySQL with the certifi CA bundle and verifies both the server certificate and hostname over TLS.
 
 ## Run Tests
 
