@@ -4,6 +4,71 @@ document.addEventListener("DOMContentLoaded", () => {
   initDestinexChatbot();
 });
 
+const API_GET_CACHE_TTL_MS = 30000;
+const apiGetCache = new Map();
+const apiGetInFlight = new Map();
+
+function cachedGetJson(url, options = {}) {
+  const headers = new Headers(options.headers || {});
+  const requestKey = JSON.stringify([
+    url,
+    options.credentials || "same-origin",
+    [...headers.entries()].sort(([a], [b]) => a.localeCompare(b)),
+  ]);
+  const cached = apiGetCache.get(requestKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return Promise.resolve(cached.result);
+  }
+  if (cached) apiGetCache.delete(requestKey);
+
+  const pending = apiGetInFlight.get(requestKey);
+  if (pending) return pending.promise;
+
+  const controller = new AbortController();
+  const entry = { url, controller, promise: null };
+  entry.promise = (async () => {
+    try {
+      const response = await fetch(url, {
+        ...options,
+        method: "GET",
+        signal: controller.signal,
+      });
+      let data = null;
+      try {
+        data = await response.json();
+      } catch (_err) {
+        data = null;
+      }
+      const result = { ok: response.ok, status: response.status, data };
+      if (response.ok && data !== null && apiGetInFlight.get(requestKey) === entry) {
+        apiGetCache.set(requestKey, {
+          url,
+          expiresAt: Date.now() + API_GET_CACHE_TTL_MS,
+          result,
+        });
+      }
+      return result;
+    } finally {
+      if (apiGetInFlight.get(requestKey) === entry) {
+        apiGetInFlight.delete(requestKey);
+      }
+    }
+  })();
+  apiGetInFlight.set(requestKey, entry);
+  return entry.promise;
+}
+
+function invalidateCachedGet(url) {
+  for (const [key, entry] of apiGetCache) {
+    if (entry.url === url) apiGetCache.delete(key);
+  }
+  for (const [key, entry] of apiGetInFlight) {
+    if (entry.url !== url) continue;
+    entry.controller.abort();
+    apiGetInFlight.delete(key);
+  }
+}
+
 function initDestinexChatbot() {
   const root = document.getElementById("destinexChatbotRoot");
   const panel = document.getElementById("dxChatPanel");
@@ -63,6 +128,8 @@ function initDestinexChatbot() {
   let csrfToken = "";
   let historyLoaded = false;
   let isSending = false;
+  let isPreparingToSend = false;
+  let isClearing = false;
   let maxInputChars = 1000;
   let usedVoiceForNextSend = false;
 
@@ -734,13 +801,12 @@ function initDestinexChatbot() {
   async function ensureSessionLoaded() {
     if (historyLoaded) return true;
     try {
-      const res = await fetch(historyUrl, {
-        method: "GET",
+      const result = await cachedGetJson(historyUrl, {
         credentials: "same-origin",
         headers: { Accept: "application/json" },
       });
-      if (!res.ok) return false;
-      const data = await res.json();
+      if (!result.ok) return false;
+      const data = result.data;
       if (!data || !data.ok) return false;
 
       csrfToken = data.csrf_token || "";
@@ -920,6 +986,7 @@ function initDestinexChatbot() {
 
       if (res.status === 403 && data && data.code === "csrf_invalid") {
         historyLoaded = false;
+        invalidateCachedGet(historyUrl);
         await ensureSessionLoaded();
         showError("Chat security token refreshed. Please record again.");
         return;
@@ -1110,7 +1177,8 @@ function initDestinexChatbot() {
 
   async function sendMessage(rawText) {
     const clean = (rawText || "").trim();
-    if (!clean || isSending || isRecording || isTranscribing) return;
+    if (!clean || isSending || isPreparingToSend || isRecording || isTranscribing) return;
+    isPreparingToSend = true;
 
     // Conversational interruption: cancel any active or queued speech first
     stopAllSpeech();
@@ -1122,10 +1190,12 @@ function initDestinexChatbot() {
     if (!csrfToken) {
       const ready = await ensureSessionLoaded();
       if (!ready || !csrfToken) {
+        isPreparingToSend = false;
         showError("Unable to initialize chat session. Please refresh the page.");
         return;
       }
     }
+    isPreparingToSend = false;
 
     if (welcomeBox) {
       welcomeBox.hidden = true;
@@ -1185,6 +1255,8 @@ function initDestinexChatbot() {
         return;
       }
 
+      invalidateCachedGet(historyUrl);
+      historyLoaded = false;
       const botEl = appendMessageBubble(
         "assistant",
         data.reply.content,
@@ -1218,7 +1290,9 @@ function initDestinexChatbot() {
   }
 
   async function clearConversation() {
-    if (isSending || isRecording || isTranscribing) return;
+    if (isSending || isClearing || isRecording || isTranscribing) return;
+    isClearing = true;
+    if (clearBtn) clearBtn.disabled = true;
     stopAllSpeech();
     audioSegmentCache.clear();
     while (createdBlobUrls.length) {
@@ -1244,12 +1318,17 @@ function initDestinexChatbot() {
         body: "{}",
       });
       if (res.ok) {
+        invalidateCachedGet(historyUrl);
+        historyLoaded = false;
         renderFullHistory([]);
       } else {
         showError("Could not clear conversation. Please refresh and try again.");
       }
     } catch (_err) {
       showError("Network error while clearing conversation.");
+    } finally {
+      isClearing = false;
+      if (clearBtn) clearBtn.disabled = false;
     }
   }
 

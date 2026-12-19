@@ -24,6 +24,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initCountUps();
   initImageFallbacks();
   initPasswordToggles();
+  initDuplicateSubmitGuard();
 });
 
 function initHeaderScrollState() {
@@ -343,6 +344,11 @@ function initDirectoryControls() {
   } catch {}
   let region = "All",
     expanded = false;
+  let renderTimeout = 0;
+  const scheduleRender = () => {
+    window.clearTimeout(renderTimeout);
+    renderTimeout = window.setTimeout(render, 400);
+  };
   const highlights = ["taj_mahal", "alleppey", "hawa_mahal", "kedarnath"];
   const rank = (card) => {
     const index = highlights.indexOf(
@@ -432,10 +438,10 @@ function initDirectoryControls() {
     (pill) =>
       (pill.onclick = () => {
         region = pill.dataset.regionFilter;
-        render();
+        scheduleRender();
       }),
   );
-  search.oninput = render;
+  search.oninput = scheduleRender;
   toggle.onclick = () => {
     expanded = !expanded;
     render();
@@ -488,6 +494,7 @@ function initDietFilters() {
   const cards = document.querySelectorAll("[data-diet-card]");
   if (!pills.length || !cards.length) return;
 
+  let filterTimeout = 0;
   pills.forEach((pill) => {
     pill.addEventListener("click", () => {
       const mode = pill.getAttribute("data-diet-filter");
@@ -497,16 +504,55 @@ function initDietFilters() {
       });
       pill.classList.add("active");
 
-      cards.forEach((card) => {
-        const diet = card.getAttribute("data-diet-card") || "";
-        if (mode === "All") {
-          card.style.display = "";
-        } else if (mode === "Veg") {
-          card.style.display =
-            diet.includes("Veg") && diet !== "Non-Veg" ? "" : "none";
-        } else if (mode === "Non-Veg") {
-          card.style.display = diet.includes("Non-Veg") ? "" : "none";
-        }
+      window.clearTimeout(filterTimeout);
+      filterTimeout = window.setTimeout(() => {
+        cards.forEach((card) => {
+          const diet = card.getAttribute("data-diet-card") || "";
+          if (mode === "All") {
+            card.style.display = "";
+          } else if (mode === "Veg") {
+            card.style.display =
+              diet.includes("Veg") && diet !== "Non-Veg" ? "" : "none";
+          } else if (mode === "Non-Veg") {
+            card.style.display = diet.includes("Non-Veg") ? "" : "none";
+          }
+        });
+      }, 400);
+    });
+  });
+}
+
+function initDuplicateSubmitGuard() {
+  document.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (
+      event.defaultPrevented ||
+      !(form instanceof HTMLFormElement) ||
+      form.method.toLowerCase() !== "post"
+    ) {
+      return;
+    }
+    if (form.dataset.submitPending === "true") {
+      event.preventDefault();
+      return;
+    }
+
+    form.dataset.submitPending = "true";
+    form
+      .querySelectorAll('button[type="submit"], input[type="submit"]')
+      .forEach((button) => {
+        if (button.disabled) return;
+        button.disabled = true;
+        button.dataset.submitGuardDisabled = "true";
+      });
+  });
+
+  window.addEventListener("pageshow", () => {
+    document.querySelectorAll('form[data-submit-pending="true"]').forEach((form) => {
+      delete form.dataset.submitPending;
+      form.querySelectorAll("[data-submit-guard-disabled]").forEach((button) => {
+        button.disabled = false;
+        delete button.dataset.submitGuardDisabled;
       });
     });
   });

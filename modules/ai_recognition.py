@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import copy
 from dataclasses import dataclass, field
+import hashlib
 import json
 import logging
 import math
@@ -37,7 +39,11 @@ HTTP_HEADERS = {"User-Agent": "BharatLensTravelResearch/3.0 (verified-location-l
 _STATE_LOCK = threading.Lock()
 _MODEL_COOLDOWN_UNTIL: dict[str, float] = {}
 _HTTP_CACHE: dict[str, tuple[float, Any]] = {}
-_CACHE_TTL_SECONDS = 900.0
+_HTTP_INFLIGHT: dict[str, threading.Event] = {}
+_CACHE_TTL_SECONDS = 30.0
+_GEMINI_CACHE: dict[str, tuple[float, dict[str, Any], str]] = {}
+_GEMINI_CACHE_TTL_SECONDS = 30.0
+_GEMINI_CACHE_MAX_ENTRIES = 64
 
 _MIME_BY_SUFFIX = {
     ".jpg": "image/jpeg",
@@ -157,12 +163,20 @@ def _keyword_hint_boost(dest: Destination, scene_hint: str) -> float:
 
 
 def _cache_get(key: str) -> tuple[bool, Any]:
-    now = time.monotonic()
-    with _STATE_LOCK:
-        item = _HTTP_CACHE.get(key)
-        if item and item[0] > now:
-            return True, item[1]
-    return False, None
+    while True:
+        with _STATE_LOCK:
+            item = _HTTP_CACHE.get(key)
+            if item and item[0] > time.monotonic():
+                return True, item[1]
+            _HTTP_CACHE.pop(key, None)
+            pending = _HTTP_INFLIGHT.get(key)
+            if pending is None:
+                _HTTP_INFLIGHT[key] = threading.Event()
+                return False, None
+        if not pending.wait(timeout=30.0):
+            with _STATE_LOCK:
+                if _HTTP_INFLIGHT.get(key) is pending:
+                    _HTTP_INFLIGHT.pop(key, None)
 
 
 def _cache_set(key: str, value: Any) -> None:
@@ -170,6 +184,32 @@ def _cache_set(key: str, value: Any) -> None:
         if len(_HTTP_CACHE) > 300:
             _HTTP_CACHE.clear()
         _HTTP_CACHE[key] = (time.monotonic() + _CACHE_TTL_SECONDS, value)
+        pending = _HTTP_INFLIGHT.pop(key, None)
+        if pending:
+            pending.set()
+
+
+def _gemini_cache_get(key: str) -> tuple[dict[str, Any], str] | None:
+    with _STATE_LOCK:
+        item = _GEMINI_CACHE.get(key)
+        if item and item[0] > time.monotonic():
+            return copy.deepcopy(item[1]), item[2]
+        _GEMINI_CACHE.pop(key, None)
+    return None
+
+
+def _gemini_cache_set(key: str, parsed: dict[str, Any], model_used: str) -> None:
+    with _STATE_LOCK:
+        expired = [cache_key for cache_key, item in _GEMINI_CACHE.items() if item[0] <= time.monotonic()]
+        for cache_key in expired:
+            _GEMINI_CACHE.pop(cache_key, None)
+        while len(_GEMINI_CACHE) >= _GEMINI_CACHE_MAX_ENTRIES:
+            _GEMINI_CACHE.pop(next(iter(_GEMINI_CACHE)))
+        _GEMINI_CACHE[key] = (
+            time.monotonic() + _GEMINI_CACHE_TTL_SECONDS,
+            copy.deepcopy(parsed),
+            model_used,
+        )
 
 
 def _get_gemini_api_key() -> str:
@@ -648,6 +688,23 @@ def _recognize_worldwide_with_gemini(
     if not image_bytes:
         return None, "Gemini", "Uploaded image file is empty."
 
+    model_names = _get_gemini_models()
+    cache_context = json.dumps(
+        {
+            "models": model_names,
+            "exif": [exif_lat, exif_lon],
+            "browser": [browser_lat, browser_lon],
+            "scene_hint": scene_hint.strip(),
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    cache_key = hashlib.sha256(image_bytes + b"\0" + cache_context).hexdigest()
+    cached = _gemini_cache_get(cache_key)
+    if cached:
+        parsed, model_used = cached
+        return parsed, model_used, None
+
     mime_type = _MIME_BY_SUFFIX.get(query_image_path.suffix.lower(), "image/jpeg")
     logger.info(
         "Image validated for Gemini: bytes=%d mime=%s exif_gps=%s",
@@ -713,7 +770,7 @@ def _recognize_worldwide_with_gemini(
     ]
 
     last_err = "Gemini request failed"
-    for model_name in _get_gemini_models():
+    for model_name in model_names:
         try:
             resp = client.models.generate_content(
                 model=model_name,
@@ -722,6 +779,7 @@ def _recognize_worldwide_with_gemini(
                     system_instruction=_GEMINI_SYSTEM_INSTRUCTION,
                     response_mime_type="application/json",
                     temperature=0.1,
+                    max_output_tokens=512,
                 ),
             )
             raw_text = getattr(resp, "text", "") or ""
@@ -738,7 +796,9 @@ def _recognize_worldwide_with_gemini(
                     parsed.get("country"),
                     parsed.get("confidence"),
                 )
-                return parsed, f"Gemini ({model_name})", None
+                model_used = f"Gemini ({model_name})"
+                _gemini_cache_set(cache_key, parsed, model_used)
+                return parsed, model_used, None
             last_err = f"{model_name} returned invalid JSON"
             logger.warning("Gemini invalid JSON from model=%s", model_name)
         except Exception as exc:
@@ -747,7 +807,7 @@ def _recognize_worldwide_with_gemini(
             last_err = f"{model_name}: {err_msg}"
             logger.warning("Gemini error model=%s err=%s", model_name, err_msg[:180])
 
-    return None, f"Gemini ({_get_gemini_models()[0]})", f"Gemini API error ({last_err})."
+    return None, f"Gemini ({model_names[0]})", f"Gemini API error ({last_err})."
 
 
 # ---------------------------------------------------------------------------
